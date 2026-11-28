@@ -28,7 +28,8 @@ jobs:
             "$C" -std=gnu11 -Wall -Wextra -Werror -fPIC -shared probe-$arch.o "$ROOT/jni.c" -o "$ROOT/app/src/main/jniLibs/$arch/libivm_native_probe.so"
           done
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror "$SRC" -o "$GITHUB_WORKSPACE/native-arm64"
-          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 > native-arm64.sha256)
+          "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/icache.c -o "$GITHUB_WORKSPACE/native-arm64-icache"
+          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache > native-arm64.sha256)
           cd "$ROOT"; gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx2g :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: native-android-arm64-executable, path: 'native-arm64*', retention-days: 7 }
@@ -75,6 +76,14 @@ jobs:
           sudo cp binaries/native-arm64 "$ROOT/probe"; sudo chmod 755 "$ROOT/probe"
           sudo chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /probe | tee arm-bionic.log
           grep -q 'PASS host-native mapping, SIGSYS trap, shared alias and permission fault' arm-bionic.log
+          sudo cp binaries/native-arm64-icache "$ROOT/icache"; sudo chmod 755 "$ROOT/icache"
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /icache | tee -a arm-bionic.log
+          set +e
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /icache --inject-stale > icache-negative.log 2>&1
+          rc=$?
+          set -e
+          cat icache-negative.log | tee -a arm-bionic.log
+          test "$rc" = 1 && grep -q 'stale instruction result detected' icache-negative.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: native-arm-bionic-log, path: arm-bionic.log, if-no-files-found: warn, retention-days: 7 }
