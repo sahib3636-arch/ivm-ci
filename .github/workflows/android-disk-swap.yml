@@ -31,11 +31,10 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -euo pipefail
-            P="$GITHUB_WORKSPACE/ivm-repo/ivm/lab/m6/apk/ivm-app/app/build/outputs/apk"
-            adb install "$P/debug/app-debug.apk"
-            adb install "$P/androidTest/debug/app-debug-androidTest.apk"
-            adb shell am instrument -w -r -e class dev.ivm.emu.DiskSwapOnArtTest dev.ivm.emu.test/androidx.test.runner.AndroidJUnitRunner | tee "$GITHUB_WORKSPACE/disk-swap-art.log"
+            adb install "$GITHUB_WORKSPACE/ivm-repo/ivm/lab/m6/apk/ivm-app/app/build/outputs/apk/debug/app-debug.apk"
+            adb install "$GITHUB_WORKSPACE/ivm-repo/ivm/lab/m6/apk/ivm-app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            adb shell am instrument -w -r -e class dev.ivm.emu.DiskSwapOnArtTest dev.ivm.emu.test/androidx.test.runner.AndroidJUnitRunner > "$GITHUB_WORKSPACE/disk-swap-art.log"
+            cat "$GITHUB_WORKSPACE/disk-swap-art.log"
             grep -q 'OK (4 tests)' "$GITHUB_WORKSPACE/disk-swap-art.log"
             grep -q 'INSTRUMENTATION_CODE: -1' "$GITHUB_WORKSPACE/disk-swap-art.log"
       - uses: actions/upload-artifact@v4
