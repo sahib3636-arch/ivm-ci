@@ -31,7 +31,8 @@ jobs:
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror "$SRC" -o "$GITHUB_WORKSPACE/native-arm64"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/icache.c -o "$GITHUB_WORKSPACE/native-arm64-icache"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/async_shootdown.c -o "$GITHUB_WORKSPACE/native-arm64-async"
-          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async > native-arm64.sha256)
+          "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/signal_state.c -o "$GITHUB_WORKSPACE/native-arm64-state"
+          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async native-arm64-state > native-arm64.sha256)
           cd "$ROOT"; gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx2g :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: native-android-arm64-executable, path: 'native-arm64*', retention-days: 7 }
@@ -95,6 +96,14 @@ jobs:
           set -e
           cat async-negative.log | tee -a arm-bionic.log
           test "$rc" = 1 && grep -q 'stale asynchronous mapping detected at epoch 3' async-negative.log
+          sudo cp binaries/native-arm64-state "$ROOT/state"; sudo chmod 755 "$ROOT/state"
+          sudo timeout 60s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /state | tee -a arm-bionic.log
+          set +e
+          sudo timeout 60s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /state --inject-mismatch > state-negative.log 2>&1
+          rc=$?
+          set -e
+          cat state-negative.log | tee -a arm-bionic.log
+          test "$rc" = 1 && grep -q 'state mismatch:' state-negative.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: native-arm-bionic-log, path: arm-bionic.log, if-no-files-found: warn, retention-days: 7 }
