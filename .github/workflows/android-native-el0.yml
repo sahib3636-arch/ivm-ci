@@ -26,6 +26,7 @@ jobs:
             if [ "$arch" = x86_64 ]; then C="$TC/x86_64-linux-android34-clang"; else C="$TC/aarch64-linux-android34-clang"; fi
             "$C" -std=gnu11 -Wall -Wextra -Werror -fPIC -Dmain=ivm_native_probe_main -c "$SRC" -o probe-$arch.o
             "$C" -std=gnu11 -Wall -Wextra -Werror -fPIC -shared probe-$arch.o "$ROOT/jni.c" -o "$ROOT/app/src/main/jniLibs/$arch/libivm_native_probe.so"
+            "$C" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/async_shootdown.c -o "$ROOT/app/src/main/jniLibs/$arch/libivm_async_probe.so"
           done
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror "$SRC" -o "$GITHUB_WORKSPACE/native-arm64"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/icache.c -o "$GITHUB_WORKSPACE/native-arm64-icache"
@@ -49,6 +50,7 @@ jobs:
             adb install "$GITHUB_WORKSPACE/ivm-repo/ivm/lab/native_el0_android/harness/app/build/outputs/apk/debug/app-debug.apk"
             adb shell am instrument -w -r dev.ivm.nativeprobe/.Probe 2>&1 | tee native-probe.log
             grep -q 'IVM_NATIVE_PROBE_RESULT=0' native-probe.log
+            grep -q 'IVM_ASYNC_PROBE_RESULT=0' native-probe.log
             grep -q 'INSTRUMENTATION_CODE: -1' native-probe.log
       - uses: actions/upload-artifact@v4
         if: always()
