@@ -33,7 +33,8 @@ jobs:
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/async_shootdown.c -o "$GITHUB_WORKSPACE/native-arm64-async"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror -pthread ivm-repo/ivm/bench/micro/native-el0/signal_state.c -o "$GITHUB_WORKSPACE/native-arm64-state"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_svc_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-svc"
-          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async native-arm64-state native-arm64-svc > native-arm64.sha256)
+          "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_fault_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-fault"
+          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async native-arm64-state native-arm64-svc native-arm64-fault > native-arm64.sha256)
           cd "$ROOT"; gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx2g :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: native-android-arm64-executable, path: 'native-arm64*', retention-days: 7 }
@@ -113,6 +114,14 @@ jobs:
           set -e
           cat svc-negative.log | tee -a arm-bionic.log
           test "$rc" = 1 && grep -q 'guest SVC mismatch' svc-negative.log
+          sudo cp binaries/native-arm64-fault "$ROOT/fault"; sudo chmod 755 "$ROOT/fault"
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /fault | tee -a arm-bionic.log
+          set +e
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /fault --inject-bad-address > fault-negative.log 2>&1
+          rc=$?
+          set -e
+          cat fault-negative.log | tee -a arm-bionic.log
+          test "$rc" = 1 && grep -q 'guest fault mismatch' fault-negative.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: native-arm-bionic-log, path: arm-bionic.log, if-no-files-found: warn, retention-days: 7 }
