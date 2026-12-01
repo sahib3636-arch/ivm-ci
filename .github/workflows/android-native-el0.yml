@@ -36,7 +36,8 @@ jobs:
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_fault_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-fault"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_store_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-store"
           "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_exec_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-exec"
-          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async native-arm64-state native-arm64-svc native-arm64-fault native-arm64-store native-arm64-exec > native-arm64.sha256)
+          "$TC/aarch64-linux-android34-clang" -std=gnu11 -O2 -Wall -Wextra -Werror ivm-repo/ivm/bench/micro/native-el0/guest_sigbus_roundtrip.c -o "$GITHUB_WORKSPACE/native-arm64-sigbus"
+          (cd "$GITHUB_WORKSPACE" && sha256sum native-arm64 native-arm64-icache native-arm64-async native-arm64-state native-arm64-svc native-arm64-fault native-arm64-store native-arm64-exec native-arm64-sigbus > native-arm64.sha256)
           cd "$ROOT"; gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx2g :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: native-android-arm64-executable, path: 'native-arm64*', retention-days: 7 }
@@ -140,6 +141,14 @@ jobs:
           set -e
           cat exec-negative.log | tee -a arm-bionic.log
           test "$rc" = 1 && grep -q 'guest fetch fault mismatch' exec-negative.log
+          sudo cp binaries/native-arm64-sigbus "$ROOT/sigbus"; sudo chmod 755 "$ROOT/sigbus"
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /sigbus | tee -a arm-bionic.log
+          set +e
+          sudo timeout 30s chroot --userspec=2000:2000 "$ROOT" /system/bin/linker64 /sigbus --inject-bad-address > sigbus-negative.log 2>&1
+          rc=$?
+          set -e
+          cat sigbus-negative.log | tee -a arm-bionic.log
+          test "$rc" = 1 && grep -q 'guest SIGBUS mismatch' sigbus-negative.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: native-arm-bionic-log, path: arm-bionic.log, if-no-files-found: warn, retention-days: 7 }
