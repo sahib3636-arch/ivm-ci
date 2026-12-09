@@ -39,7 +39,7 @@ jobs:
               --tests "dev.ivm.emu.UsbMuxPairerTest" --tests "dev.ivm.emu.VncReconnectTest" \
               --tests "dev.ivm.emu.SparseTarTest" --tests "dev.ivm.emu.InfernoDiskSwapTest" \
               --tests "dev.ivm.emu.ImporterTest" --tests "dev.ivm.emu.InfernoValidateStagedVmTest" \
-              --tests "dev.ivm.emu.InfernoArchiveGateTest" --tests "dev.ivm.emu.InfernoImportArchiveTest" && exit 0
+              --tests "dev.ivm.emu.InfernoArchiveGateTest" --tests "dev.ivm.emu.InfernoImportArchiveTest" --tests "dev.ivm.emu.SparseTarSparseTest" && exit 0
             echo "=== JVM test attempt $i failed; retrying ==="
             sleep 10
           done
