@@ -16,6 +16,7 @@ on:
       arm: { description: 'boot the Android engines natively on arm64 in a bionic chroot (on|off)', default: 'off' }
       ivm_uset: { description: 'IVM_USET value for Photos test (empty for default)', default: '' }
       photos_test: { description: 'run Photos grid test only (on|off)', default: 'off' }
+      ivm_native_int: { description: 'native-int mode for the dev arm only (empty=default, el1, noldst, off)', default: '' }
 permissions: { actions: read, contents: read }
 jobs:
   arm:
@@ -52,9 +53,10 @@ jobs:
           nproc; free -g; df -h / | tail -1
       - name: A/B in debian:trixie
         env: { IVM_PAT: '${{ secrets.IVM_PAT }}', PIN: '${{ inputs.pin }}', DEV: '${{ inputs.dev }}', RUNS: '${{ inputs.runs }}',
-               SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1' }
+               SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1',
+               IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}' }
         run: |
-          docker run --rm -e IVM_PAT -e PIN -e DEV -e RUNS -e SMP -e RAM -e TB -e IVM_USET -e CAM_PHOTOS -v "$GITHUB_WORKSPACE/ivm-repo":/home/user \
+          docker run --rm -e IVM_PAT -e PIN -e DEV -e RUNS -e SMP -e RAM -e TB -e IVM_USET -e CAM_PHOTOS -e IVM_NATIVE_INT_DEV -v "$GITHUB_WORKSPACE/ivm-repo":/home/user \
             -v /mnt:/opt debian:trixie bash /home/user/ivm/bench/bench-ci.sh
       - uses: actions/upload-artifact@v4
         if: always()
