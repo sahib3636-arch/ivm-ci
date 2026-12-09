@@ -28,7 +28,8 @@ jobs:
         with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, lfs: false }
       - name: A/B of the phone engines (bionic chroot, native aarch64)
         env: { IVM_PAT: '${{ secrets.IVM_PAT }}', GH_TOKEN: '${{ github.token }}', PIN_ART: 'android-native-${{ inputs.pin }}', DEV_ART: 'android-native-${{ inputs.dev }}',
-               RUNS: '${{ inputs.runs }}', SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1' }
+               RUNS: '${{ inputs.runs }}', SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1',
+               IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}' }
         run: sudo -E bash ivm-repo/ivm/bench/bench-android-arm.sh
       - uses: actions/upload-artifact@v4
         if: always()
