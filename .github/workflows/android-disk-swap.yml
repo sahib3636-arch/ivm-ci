@@ -39,7 +39,7 @@ jobs:
               --tests "dev.ivm.emu.UsbMuxPairerTest" --tests "dev.ivm.emu.VncReconnectTest" \
               --tests "dev.ivm.emu.SparseTarTest" --tests "dev.ivm.emu.InfernoDiskSwapTest" \
               --tests "dev.ivm.emu.ImporterTest" --tests "dev.ivm.emu.InfernoValidateStagedVmTest" \
-              --tests "dev.ivm.emu.InfernoArchiveGateTest" --tests "dev.ivm.emu.InfernoImportArchiveTest" --tests "dev.ivm.emu.SparseTarSparseTest" --tests \"dev.ivm.emu.InfernoImportHappyPathTest\" --tests \"dev.ivm.emu.InfernoBootGateTest\" --tests \"dev.ivm.emu.InfernoDiskNamespacesTest\" --tests \"dev.ivm.emu.InfernoImportRobustnessTest\" --tests \"dev.ivm.emu.EmuServiceBootGateTest\" --tests \"dev.ivm.emu.InfernoFreeSpaceGateTest\" && exit 0
+              --tests "dev.ivm.emu.InfernoArchiveGateTest" --tests "dev.ivm.emu.InfernoImportArchiveTest" --tests "dev.ivm.emu.SparseTarSparseTest" --tests \"dev.ivm.emu.InfernoImportHappyPathTest\" --tests \"dev.ivm.emu.InfernoBootGateTest\" --tests \"dev.ivm.emu.InfernoDiskNamespacesTest\" --tests \"dev.ivm.emu.InfernoImportRobustnessTest\" --tests \"dev.ivm.emu.EmuServiceBootGateTest\" --tests \"dev.ivm.emu.InfernoFreeSpaceGateTest\" --tests \"dev.ivm.emu.MainActivityDiskSafetyTest\" && exit 0
             echo "=== JVM test attempt $i failed; retrying ==="
             sleep 10
           done
