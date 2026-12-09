@@ -18,8 +18,19 @@ on:
       ivm_ref:  { description: 'branch/tag of sahib3636-arch/ivm to build', default: 'perf/e64-pgo-20261016' }
       version_name: { description: 'versionName', default: '4.0.82' }
       version_code: { description: 'versionCode (must exceed the installed one)', default: '227' }
+      # s50: the phone reports its own installed versionCode; that floor is the ONLY thing that
+      # decides whether an upgrade installs. On 2026-11-21 the phone had dev.ivm.emu at
+      # versionCode 1014 (versionName 4.0.167) while the newest release asset carried 380, so a
+      # build numbered from the asset published as a DOWNGRADE and Android answered "App not
+      # installed". Read the floor from the device/bugreport, pass it here, and the job refuses to
+      # produce an APK below it. Bump this default whenever the phone's installed code changes.
+      min_version_code: { description: 'installed versionCode on the target phone; the build must EXCEED it', default: '1017' }
       patches:  { description: 'IVM_PATCHES override (empty = the list below)', default: '' }
-permissions: { contents: write }   # the public copy of the APK lives on a release in THIS repo
+      tested_engine_run: { description: 'Optional CI run ID of an exact tested native engine artifact', default: '' }
+      tested_engine_artifact: { description: 'Exact artifact name in tested engine run', default: '' }
+      tested_engine_sha256: { description: 'Expected SHA256 of tested libinferno.so', default: '' }
+      reuse_413_bridges: { description: 'Reuse the exact 4.1.3 Metal bridge binaries (yes|no)', default: 'no' }
+permissions: { contents: write, actions: read }   # the public copy of the APK lives on a release in THIS repo
 concurrency:
   group: apk-${{ github.ref }}-${{ inputs.version_name }}
   cancel-in-progress: false
@@ -44,7 +55,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, lfs: false }
+      - name: Fingerprint selected engine patches
+        id: patch-recipe
+        env:
+          SELECTED_PATCHES: ${{ inputs.patches != '' && inputs.patches || env.DEFAULT_PATCHES }}
+        run: echo "digest=$(printf '%s' "$SELECTED_PATCHES" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - id: cache
+        if: inputs.tested_engine_run == ''
         uses: actions/cache@v4
         with:
           path: ivm-repo/work/out
@@ -52,10 +69,10 @@ jobs:
           # out ivm/inferno/patches/exp/** — where shmfb, panelhz, ispstub, ucdyn and most of the real
           # work live — so a patch change restored a stale binary and the "fix" never ran on the phone
           # (4.0.83 and 4.0.85 restored the same f78207cb… both times). It also did not include this
-          # workflow, so changing DEFAULT_PATCHES kept the old engine too. Hash the lot.
-          # 'custom' keeps a one-off patch list (inputs.patches) out of the default key: an engine built
-          # for an experiment must never be the engine a normal build restores.
-          key: android-native-s47-${{ hashFiles('ivm-repo/ivm/android/ci/**', 'ivm-repo/ivm/inferno/**', 'ivm-repo/ivm/lab/metal_cpu/**', 'ivm-repo/ivm/lab/metal_ffi/**', 'ivm-repo/ivm/lab/metal_ffi_runtime/**', '.github/workflows/apk.yml') }}-${{ inputs.patches != '' && 'custom' || 'default' }}
+          # workflow, so changing DEFAULT_PATCHES kept the old engine too. Hash sources and include
+          # the CI commit: this job checks out only ivm-repo, so the workflow file may not exist locally.
+          # The digest includes the exact selected patch list; distinct custom recipes never share a key.
+          key: android-native-s47-${{ hashFiles('ivm-repo/ivm/android/ci/**', 'ivm-repo/ivm/inferno/**', 'ivm-repo/ivm/lab/metal_cpu/**', 'ivm-repo/ivm/lab/metal_ffi/**', 'ivm-repo/ivm/lab/metal_ffi_runtime/**', '.github/workflows/apk.yml') }}-${{ github.sha }}-${{ steps.patch-recipe.outputs.digest }}
       - name: host packages
         if: steps.cache.outputs.cache-hit != 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build patchelf python3-venv pkg-config cmake gcc && pipx install meson==1.7.0
@@ -80,6 +97,63 @@ jobs:
         run: |
           bash ivm/android/ci/build-inferno-android.sh 2>&1 | tee native.log; test "${PIPESTATUS[0]}" = 0
           bash ivm/android/ci/build-metal-android.sh 2>&1 | tee -a native.log; test "${PIPESTATUS[0]}" = 0
+      - name: validate tested-engine inputs
+        if: inputs.tested_engine_run != ''
+        env:
+          RUN: ${{ inputs.tested_engine_run }}
+          ART: ${{ inputs.tested_engine_artifact }}
+          EXPECTED: ${{ inputs.tested_engine_sha256 }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ && "$ART" =~ ^android-native-[a-zA-Z0-9_-]+$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::invalid tested engine inputs'; exit 1; }
+      - name: fetch exact tested engine
+        if: inputs.tested_engine_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.tested_engine_artifact }}
+          run-id: ${{ inputs.tested_engine_run }}
+          github-token: ${{ github.token }}
+          path: tested-native
+      - name: pin tested native libraries and patch recipe
+        if: inputs.tested_engine_run != ''
+        env:
+          EXPECTED: ${{ inputs.tested_engine_sha256 }}
+          SELECTED_PATCHES: ${{ inputs.patches != '' && inputs.patches || env.DEFAULT_PATCHES }}
+        run: |
+          set -euo pipefail
+          DIR=tested-native/work/out
+          test -f "$DIR/jniLibs/arm64-v8a/libinferno.so"
+          echo "$EXPECTED  $DIR/jniLibs/arm64-v8a/libinferno.so" | sha256sum -c -
+          python3 - "$DIR/assets/qemu-data/engine.json" "$SELECTED_PATCHES" <<'PYMETA'
+          import json,sys
+          actual=json.load(open(sys.argv[1]))['patches'].split()
+          if actual != sys.argv[2].split(): raise SystemExit('tested engine patch list does not match selected recipe')
+          PYMETA
+          # Preserve independently built Metal bridge libraries, replace every engine
+          # dependency with its exact tested artifact counterpart.
+          (cd "$DIR/jniLibs/arm64-v8a" && sha256sum *.so) > ivm-repo/work/out/tested-libraries.sha256
+          cp -a "$DIR/jniLibs/arm64-v8a/." ivm-repo/work/out/jniLibs/arm64-v8a/
+          (cd ivm-repo/work/out/jniLibs/arm64-v8a && sha256sum -c ../../tested-libraries.sha256)
+          rm -rf ivm-repo/work/out/assets/qemu-data
+          cp -a "$DIR/assets/qemu-data" ivm-repo/work/out/assets/
+      - name: fetch original 4.1.3 bridge libraries
+        if: inputs.reuse_413_bridges == 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-native-s50ship413
+          run-id: 45988211338
+          github-token: ${{ github.token }}
+          path: baseline-native
+      - name: restore verified 4.1.3 bridge libraries
+        if: inputs.reuse_413_bridges == 'yes'
+        env:
+          TESTED_RUN: ${{ inputs.tested_engine_run }}
+        run: |
+          set -euo pipefail
+          test -n "$TESTED_RUN" || { echo '::error::bridge reuse requires a pinned tested engine'; exit 1; }
+          D=baseline-native/work/out/jniLibs/arm64-v8a
+          ( cd "$D"; echo '2f5c6aa1c8a9770c61e694a8f1fa8c5def3dbef81200677239baeb2a9e681939  libivm_metal_ffi.so' | sha256sum -c -; echo '247669e1cb52877a7d7e336452ddfdfbbdce33b871306a8ac5de7a2a6b8d28c0  libivm_vk_probe.so' | sha256sum -c - )
+          cp "$D/libivm_metal_ffi.so" "$D/libivm_vk_probe.so" ivm-repo/work/out/jniLibs/arm64-v8a/
+          (cd "$D" && sha256sum libivm_metal_ffi.so libivm_vk_probe.so) >> ivm-repo/work/out/tested-libraries.sha256
       - name: engine smoke test (real libinferno.so on qemu-user + Android 14 arm64 bionic)
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: ivm-repo
@@ -142,7 +216,13 @@ jobs:
         with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, lfs: false }
       # The engine comes from the actions cache (the key the native job saved), not from an
       # artifact: artifact storage is quota-limited and a quota miss must not break the APK.
+      - name: Fingerprint selected engine patches
+        id: patch-recipe
+        env:
+          SELECTED_PATCHES: ${{ inputs.patches != '' && inputs.patches || env.DEFAULT_PATCHES }}
+        run: echo "digest=$(printf '%s' "$SELECTED_PATCHES" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
+        if: inputs.tested_engine_run == ''
         id: engine-cache
         with:
           path: ivm-repo/work/out
@@ -150,10 +230,10 @@ jobs:
           # out ivm/inferno/patches/exp/** — where shmfb, panelhz, ispstub, ucdyn and most of the real
           # work live — so a patch change restored a stale binary and the "fix" never ran on the phone
           # (4.0.83 and 4.0.85 restored the same f78207cb… both times). It also did not include this
-          # workflow, so changing DEFAULT_PATCHES kept the old engine too. Hash the lot.
-          # 'custom' keeps a one-off patch list (inputs.patches) out of the default key: an engine built
-          # for an experiment must never be the engine a normal build restores.
-          key: android-native-s47-${{ hashFiles('ivm-repo/ivm/android/ci/**', 'ivm-repo/ivm/inferno/**', 'ivm-repo/ivm/lab/metal_cpu/**', 'ivm-repo/ivm/lab/metal_ffi/**', 'ivm-repo/ivm/lab/metal_ffi_runtime/**', '.github/workflows/apk.yml') }}-${{ inputs.patches != '' && 'custom' || 'default' }}
+          # workflow, so changing DEFAULT_PATCHES kept the old engine too. Hash sources and include
+          # the CI commit: this job checks out only ivm-repo, so the workflow file may not exist locally.
+          # The digest includes the exact selected patch list; distinct custom recipes never share a key.
+          key: android-native-s47-${{ hashFiles('ivm-repo/ivm/android/ci/**', 'ivm-repo/ivm/inferno/**', 'ivm-repo/ivm/lab/metal_cpu/**', 'ivm-repo/ivm/lab/metal_ffi/**', 'ivm-repo/ivm/lab/metal_ffi_runtime/**', '.github/workflows/apk.yml') }}-${{ github.sha }}-${{ steps.patch-recipe.outputs.digest }}
           # s48: the native job saves its cache in a post step, i.e. after it has built. Any file the
           # build writes inside a hashed path changes the save key, so the apk job (which hashes a
           # pristine tree before building) can legitimately miss it — run 42689102750 died that way.
@@ -169,6 +249,18 @@ jobs:
           ls -la ivm-repo/work/out/jniLibs/arm64-v8a
           test -f ivm-repo/work/out/jniLibs/arm64-v8a/libinferno.so
           test -f ivm-repo/work/out/jniLibs/arm64-v8a/libivm_metal_ffi.so
+      - name: experimental UI and engine recipe must agree
+        env:
+          SELECTED_PATCHES: ${{ inputs.patches != '' && inputs.patches || env.DEFAULT_PATCHES }}
+        run: |
+          set -euo pipefail
+          SRC="$APP/app/src/main/java/dev/ivm/emu/Inferno.kt"
+          if grep -q '"IVM_TOUCH_IDLE"' "$SRC"; then
+            case " $SELECTED_PATCHES " in
+              *" paneltouchidle "*) echo "touch-idle UI has its engine patch" ;;
+              *) echo '::error::touch-idle UI requires the paneltouchidle engine patch'; exit 1 ;;
+            esac
+          fi
       - name: stage engines
         run: |
           M=$APP/app/src/main; J=$M/jniLibs/arm64-v8a; mkdir -p $J $M/assets
@@ -179,6 +271,18 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
+      - name: versionCode floor gate (an APK that cannot install is not a release)
+        run: |
+          set -e
+          FLOOR='${{ inputs.min_version_code }}'
+          WANT='${{ inputs.version_code }}'
+          echo "phone has versionCode $FLOOR; this build would ship $WANT"
+          if [ "$WANT" -le "$FLOOR" ]; then
+            echo "::error::versionCode $WANT does not exceed the installed $FLOOR - Android rejects this as a downgrade ('App not installed')."
+            echo "Bump version_code above $FLOOR (and raise min_version_code once the phone installs it)."
+            exit 1
+          fi
+          echo "OK: $WANT > $FLOOR"
       - name: assembleRelease
         working-directory: ${{ env.APP }}
         env:
@@ -186,6 +290,9 @@ jobs:
           IVM_VERSION_NAME: ${{ inputs.version_name }}
         run: gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx3g assembleRelease
       - name: verify signature + engine
+        env:
+          TESTED_RUN: ${{ inputs.tested_engine_run }}
+          TESTED_SHA: ${{ inputs.tested_engine_sha256 }}
         run: |
           set -e
           A=$(find $APP/app/build/outputs/apk/release -name '*.apk' | head -1); N=/tmp/iVM-${{ inputs.version_name }}.apk; cp "$A" "$N"
@@ -203,7 +310,37 @@ jobs:
           echo "signer sha256: $SIGNER"
           test "$SIGNER" = "62a1fb139f573f102cf91f5ebd75ed9732490b8fd222023cdee3b246bf93b099" || {
             echo "SIGNING KEY CHANGED - refusing to publish an APK the phone cannot update"; exit 1; }
+          if [ -n "$TESTED_RUN" ]; then
+            ACTUAL=$(unzip -p "$N" lib/arm64-v8a/libinferno.so | sha256sum | cut -d' ' -f1)
+            test "$ACTUAL" = "$TESTED_SHA" || { echo '::error::APK engine differs from tested binary'; exit 1; }
+            while read -r HASH LIB; do
+              ACTUAL=$(unzip -p "$N" "lib/arm64-v8a/$LIB" | sha256sum | cut -d' ' -f1)
+              test "$ACTUAL" = "$HASH" || { echo "::error::APK library differs from tested binary: $LIB"; exit 1; }
+            done < ivm-repo/work/out/tested-libraries.sha256
+          fi
           echo "APK=$N" >> $GITHUB_ENV
+      - name: installability gate (what PackageManager actually checks)
+        run: |
+          set -e
+          APK="$APK"
+          BT=$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          echo "=== manifest facts that decide whether this can install over the phone's copy ==="
+          AAPT2=$ANDROID_HOME/build-tools/$BT/aapt2
+          $AAPT2 dump badging "$APK" | head -5
+          PKG=$($AAPT2 dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          CODE=$($AAPT2 dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          test -n "$PKG" || { echo "cannot read package name"; exit 1; }
+          test -n "$CODE" || { echo "cannot read versionCode"; exit 1; }
+          echo "package=$PKG versionCode=$CODE"
+          # Hard failure conditions for the phone this is built for:
+          test "$PKG" = "dev.ivm.emu" || { echo "::error::package changed to $PKG - cannot update the installed app"; exit 1; }
+          test "$CODE" -gt "${{ inputs.min_version_code }}" || { echo "::error::versionCode $CODE does not exceed installed ${{ inputs.min_version_code }}"; exit 1; }
+          # Every native lib the engine needs must be present for arm64 (the phone is arm64-v8a only).
+          for L in libinferno libivm_metal_ffi libivm_vk_probe; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$L.so" || { echo "::error::missing lib/arm64-v8a/$L.so"; exit 1; }
+          done
+          unzip -l "$APK" | grep -q "lib/x86_64" && { echo "::error::x86_64 libs leaked into a release APK"; exit 1; } || true
+          echo "=== installability gate OK ==="
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with: { name: ivm-apk, path: '${{ env.APK }}' }
@@ -247,3 +384,4 @@ jobs:
           [ -z "$OLDID" ] || curl -s "${PH[@]}" -X DELETE "$PUB/$PID/assets/$OLDID"
           curl -s -X POST "${PH[@]}" -H "Content-Type: application/vnd.android.package-archive" \
               --data-binary @"$APK" "https://uploads.github.com/repos/${{ github.repository }}/releases/$PID/assets?name=$(basename $APK)" | head -c 200; echo
+

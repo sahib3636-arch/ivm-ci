@@ -1,0 +1,37 @@
+name: disposable-disk-contract
+on:
+  workflow_dispatch:
+    inputs:
+      ivm_ref: { description: 'Full iVM commit SHA', required: true }
+permissions: { contents: read }
+jobs:
+  contract:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, persist-credentials: false, lfs: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Test the existing disposable CI fixture only
+        shell: bash
+        env: { IVM_PAT: '${{ secrets.IVM_PAT }}' }
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zstd
+          mkdir -p /opt/dl "$GITHUB_WORKSPACE/contract-out"
+          sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" /home/user/.tokens
+          umask 077; printf %s "$IVM_PAT" > /home/user/.tokens/github.pat
+          trap 'rm -f /home/user/.tokens/github.pat' EXIT
+          bash ivm-repo/ivm/inferno/gh-release.sh get diskset-setupdone-18A5351d /opt/dl > "$GITHUB_WORKSPACE/contract-out/download.log" 2>&1
+          rm -f /home/user/.tokens/github.pat; trap - EXIT
+          unset IVM_PAT GH_TOKEN GITHUB_TOKEN ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cd ivm-repo
+          shopt -s nullglob
+          archives=(/opt/dl/*.tar.zst)
+          test "${#archives[@]}" = 1
+          bash ivm/bench/micro/disposable-disk-contract.sh "${archives[0]}" 2>&1 | tee "$GITHUB_WORKSPACE/contract-out/contract.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: disposable-disk-contract-log, path: contract-out/contract.log, if-no-files-found: warn, retention-days: 3 }

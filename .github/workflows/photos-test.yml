@@ -56,7 +56,9 @@ jobs:
             echo "IVM_KTRACE_PCOMM=fffffff007e6761c,fffffff007e81e38,fffffff007e658e4,fffffff007efdbc8" >> $GITHUB_ENV
             echo "IVM_KTRACE_CODES=fffffff007a2c850" >> $GITHUB_ENV
             echo "IVM_KTRACE_COMMONLY=MobileSlideShow,Photo,backboardd,SpringBoard,Camera" >> $GITHUB_ENV
-            echo "IVM_KTRACE_NOBT=1" >> $GITHUB_ENV
+            # s48 4.0.172: the saved-register dump is what names the caller that passes a nil
+            # receiver into IOSurface +0x3b60; the 24-frame walk is capped to the faulting pcs.
+            echo "IVM_KTRACE_REGS=${IVM_KTRACE_REGS:-1}" >> $GITHUB_ENV
             echo "IVM_KTRACE_N=1000" >> $GITHUB_ENV
           elif [ "${{ inputs.ktrace }}" = "2" ]; then
             echo "IVM_KTRACE=fffffff007b569a0,fffffff007b57734,fffffff007b57de4" >> $GITHUB_ENV
@@ -112,6 +114,9 @@ jobs:
           # s48: drive the same controls the phone user drives, and score every step.
           CAM_EDITOR_FILTER: "${{ (contains(inputs.editor_probe, 'filter') || contains(inputs.editor_probe, 'full')) && '1' || '' }}"
           CAM_EDITOR_ADJUST: "${{ (contains(inputs.editor_probe, 'adjust') || contains(inputs.editor_probe, 'full')) && '1' || '' }}"
+          # s48 4.0.172: which gesture the adjust dials actually answer. A horizontal drag on a
+          # dial changes no pixel at all, so try every plausible shape in one session.
+          CAM_EDITOR_DIALSWEEP: "${{ contains(inputs.editor_probe, 'dialsweep') && '1' || '' }}"
           # s48: tap Done and score the photo detail view that comes back - that hand-off is where
           # the phone shows a blank photo, and no earlier probe ever committed an edit.
           CAM_EDITOR_COMMIT: "${{ contains(inputs.editor_probe, 'commit') && '1' || '' }}"
@@ -130,12 +135,12 @@ jobs:
           # (Inferno.kt metalBridgeEnv), while this workflow pins the CPU device and leaves
           # discovery off. The editor aborts during NUDevice setup in CI and survives on the
           # phone, so run the phone's values behind a token: 'devauto' in editor_probe.
-          IVM_METAL_CI_DISCOVERY: "${{ (inputs.binaddrs == 'ci-discovery' || contains(inputs.editor_probe, 'devauto')) && '1' || '0' }}"
+          IVM_METAL_CI_DISCOVERY: "${{ (inputs.binaddrs == 'ci-discovery' || contains(inputs.editor_probe, 'devauto') || contains(inputs.editor_probe, 'phone')) && '1' || '0' }}"
           IVM_SENT_RET: ''
           IVM_UTRACE_BT: '1'
           IVM_THREAD: "${{ inputs.metal_single == '1' && 'single' || 'multi' }}"
           IVM_METAL_ALLOW_MTTCG: "${{ inputs.metal_single == 'mttcg' && '1' || '0' }}"
-          IVM_METAL_RUNTIME_DEVICE: "${{ contains(inputs.editor_probe, 'devauto') && 'auto' || 'cpu' }}"
+          IVM_METAL_RUNTIME_DEVICE: "${{ (contains(inputs.editor_probe, 'devauto') || contains(inputs.editor_probe, 'phone')) && 'auto' || 'cpu' }}"
           IVM_METAL_CAMERA_FACTORY_EXPERIMENT: '0'
           IVM_METAL_QUIET: '0'
           IVM_METAL_LIBRARY_PROBE: "${{ inputs.library_probe }}"
@@ -161,16 +166,35 @@ jobs:
           # copy added after 4.0.147 and the prime suspect for the crash that arrived with it.
           # Token: 'wb0' turns it off, 'wball' turns it on for every target. Empty = the engine default.
           IVM_METAL_COMMIT_WRITEBACK: "${{ contains(inputs.editor_probe, 'wb0') && '0' || (contains(inputs.editor_probe, 'wball') && 'all' || '') }}"
-          IVM_METAL_COMPLETION_EXPERIMENT: "${{ inputs.live_library == 'runtime-present-gated' && (inputs.buffer_probe == 'prefault-callback' || inputs.buffer_probe == 'prefault-retry' || inputs.buffer_probe == 'prefault-stage') || contains(inputs.editor_probe, 'cb1') && '1' || '0' }}"
-          IVM_METAL_GUEST_RETRY_EXPERIMENT: "${{ inputs.live_library == 'runtime-present-gated' && (inputs.buffer_probe == 'prefault-retry' || inputs.buffer_probe == 'prefault-stage') && '1' || '0' }}"
-          IVM_METAL_TEXTURE_STAGE_EXPERIMENT: "${{ inputs.live_library == 'runtime-present-gated' && inputs.buffer_probe == 'prefault-stage' && '1' || '0' }}"
+          IVM_METAL_COMPLETION_EXPERIMENT: "${{ (inputs.live_library == 'runtime-present-gated' && (inputs.buffer_probe == 'prefault-callback' || inputs.buffer_probe == 'prefault-retry' || inputs.buffer_probe == 'prefault-stage')) || contains(inputs.editor_probe, 'cb1') || contains(inputs.editor_probe, 'phone') && '1' || '0' }}"
+          IVM_METAL_GUEST_RETRY_EXPERIMENT: "${{ (inputs.live_library == 'runtime-present-gated' && (inputs.buffer_probe == 'prefault-retry' || inputs.buffer_probe == 'prefault-stage')) || contains(inputs.editor_probe, 'phone') && '1' || '0' }}"
+          IVM_METAL_TEXTURE_STAGE_EXPERIMENT: "${{ (inputs.live_library == 'runtime-present-gated' && inputs.buffer_probe == 'prefault-stage') || contains(inputs.editor_probe, 'phone') && '1' || '0' }}"
+          # s48: 'deliver' runs the guest's addCompletedHandler: blocks at waitUntilCompleted, where
+          # Metal promises they have run. Without it no editor command ever delivers a block.
+          # s48 4.0.172: trace-only traps at unslid addresses (engine mode 55): with the
+          # 'trap' token, binaddrs becomes the list. Nothing is patched - it prints the
+          # registers an instruction is entered with, which names a caller that is only
+          # visible through lr (a tail call into IOSurface, for instance).
+          IVM_METAL_TRAP_PC: "${{ contains(inputs.editor_probe, 'trap') && inputs.binaddrs || '' }}"
+          # 'trapzero' filters to nil receivers (the ones that fault); plain 'trap' shows
+          # every arrival, which is what names a caller that is only visible through lr.
+          IVM_METAL_TRAP_ZERO: "${{ contains(inputs.editor_probe, 'trapzero') && '1' || '0' }}"
+          # 'nilsmall': print arrivals whose x0 is small enough to be a bogus pointer. The
+          # IOSurface crash frame is entered with x0=x1=x2=0, and the nil-only filter misses
+          # it whenever the receiver is a stale-but-nonzero value.
+          IVM_METAL_TRAP_X0LT: "${{ contains(inputs.editor_probe, 'nilsmall') && '1000' || '0' }}"
+          IVM_METAL_TRAP_N: "4000"
+          # s48 4.0.172: answer -limits at PhotosUICore's call site even when the receiver is not
+          # the device stub. 'lany0' is the A/B switch (same build, one env value).
+          IVM_METAL_LIMITS_ANY: "${{ contains(inputs.editor_probe, 'lany0') && '0' || '1' }}"
+          IVM_METAL_COMPLETION_DELIVER_WAIT: "${{ contains(inputs.editor_probe, 'deliver') && '1' || '0' }}"
           IVM_METAL_COMPILE_PROBE_PROFILE: "${{ inputs.live_library == 'special-gated' && format('{0}/metal-probe-profile.json', github.workspace) || '' }}"
           IVM_METAL_FFI_PROBE_PATH: "${{ inputs.ffi_run != '' && format('{0}/metal-ffi/libivm_metal_ffi.so', github.workspace) || '' }}"
-          IVM_METAL_LIMITS_DISCOVERY: "${{ inputs.limits_discovery }}"
-          IVM_METAL_LIVE_TEXTURE: "${{ inputs.live_texture }}"
-          IVM_METAL_LIVE_BUFFER: "${{ inputs.live_buffer }}"
-          IVM_METAL_LIVE_QUEUE: "${{ inputs.live_queue }}"
-          IVM_METAL_LIVE_COMMAND: "${{ inputs.live_command }}"
+          IVM_METAL_LIMITS_DISCOVERY: "${{ (inputs.limits_discovery == '1' || contains(inputs.editor_probe, 'phone')) && '1' || '0' }}"
+          IVM_METAL_LIVE_TEXTURE: "${{ contains(inputs.editor_probe, 'phone') && '1' || inputs.live_texture }}"
+          IVM_METAL_LIVE_BUFFER: "${{ contains(inputs.editor_probe, 'phone') && '1' || inputs.live_buffer }}"
+          IVM_METAL_LIVE_QUEUE: "${{ contains(inputs.editor_probe, 'phone') && '1' || inputs.live_queue }}"
+          IVM_METAL_LIVE_COMMAND: "${{ contains(inputs.editor_probe, 'phone') && '1' || inputs.live_command }}"
           IVM_METAL_BUFFER_PROBE: "${{ (inputs.buffer_probe == '1' || inputs.buffer_probe == 'both') && '1' || '0' }}"
           IVM_MARGS: "${{ (inputs.buffer_probe == 'args' || inputs.buffer_probe == 'both') && '1' || '0' }}"
           IVM_OSLOG: "${{ inputs.oslog }}"
@@ -196,7 +220,11 @@ jobs:
           # inside NeutrinoCore - the photo-editing engine - so the reason is in NeutrinoCore's
           # os_log, not in our trace. '@<hex>' is an unslid mach header resolved against the dsc
           # slide at run time (NeutrinoCore = 0x1bb8ed000 in 18A5351d). Pair with oslog=<VA>:<cap>.
-          IVM_OSLOG_DSO: "${{ contains(inputs.editor_probe, 'nu') && '@1bb8ed000' || '' }}"
+          # s48 4.0.176: CoreImage's own unified-log line is the only place that names why the
+          # editor's source kernels never compile ("Overriding function '%s' with precompiled
+          # one in default metallib" / the compile failure). '@<unslid mach header>' is resolved
+          # against the dsc slide at run time; CoreImage = 0x181cc5000 in 18A5351d.
+          IVM_OSLOG_DSO: "${{ contains(inputs.editor_probe, 'cimg') && '@181cc5000' || (contains(inputs.editor_probe, 'nu') && '@1bb8ed000' || '') }}"
           # IVM_OSLOG_N now rides on IVM_OSLOG ("<VA>:<cap>"), see the run step below."
         run: |
           set -uxo pipefail
@@ -389,6 +417,29 @@ jobs:
           sudo chmod -R u+rw,go+r "$D/crashlogs" || true
           ls -la "$D/crashlogs" | head -30
           for f in "$D"/crashlogs/*.ips; do [ -e "$f" ] || continue; echo "=== $f"; head -c 400 "$f"; echo; done
+      - name: CoreImage kernel-cache inventory (what the adjust renderer cannot find)
+        if: always()
+        run: |
+          # s48 4.0.174: the editor's adjust path asks the bridge for exactly one library with
+          # -newLibraryWithData: and passes an EMPTY NSData (hdr isa/info/len/bytes =
+          # {..,0,0,0}), then falls back to -newLibraryWithSource:, which no host can compile.
+          # A zero-length file is what makes -dataWithContentsOfFile: return an empty NSData, so
+          # list every CoreImage cache/kernel file with its size in both volumes.
+          D=${{ github.workspace }}/bench-out/photos-test/photos-live
+          mkdir -p "$D"
+          ROOT_IMG=$(find /opt/vm -maxdepth 3 -name root -type f 2>/dev/null | head -1)
+          [ -n "$ROOT_IMG" ] || { echo "no root image"; exit 0; }
+          python3 ${{ github.workspace }}/ivm-repo/ivm/lab/tools/ci_cache_scan.py "$ROOT_IMG" "$D" \
+            > "$D/cache-scan.log" 2>&1 || echo "cache scan failed"
+          python3 - "$D/cache-manifest.json" <<'EOF' || tail -20 "$D/cache-scan.log"
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print("visited",m["visited"],"truncated",m["truncated"])
+          for e in sorted(m["entries"],key=lambda e:(e["vol"],e["path"])):
+              print("vol%d %9d %s%s" % (e["vol"],e["bytes"], "ZERO " if e["zero"] else "", e["path"]))
+          for e in m["missing"]: print("missing",e)
+          for e in m["errors"][:20]: print("error",e)
+          EOF
       - uses: actions/upload-artifact@v4
         if: always()
         with:
