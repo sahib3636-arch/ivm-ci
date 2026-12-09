@@ -52,15 +52,7 @@ jobs:
             [ -f "$f" ] || continue
             if grep -q "<failure" "$f"; then
               echo "=== FAILING TESTS: $f ==="
-              python3 - "$f" << 'PYEOF'
-import sys, xml.etree.ElementTree as ET
-t = ET.parse(sys.argv[1])
-for tc in t.getroot().iter("testcase"):
-    for fail in tc.findall("failure"):
-        print(tc.get("classname"), ">", tc.get("name"))
-        print("  message:", (fail.get("message") or "")[:2000])
-        print("  trace:", (fail.text or "")[:3000])
-PYEOF
+              python3 -c "import xml.etree.ElementTree as ET; t=ET.parse('$f'); [print(tc.get('classname'),'>',tc.get('name'),'\n  message:',(f.get('message') or '')[:2000]) for tc in t.getroot().iter('testcase') for f in tc.findall('failure')]"
             fi
           done
       - name: Enable emulator KVM
