@@ -22,6 +22,7 @@ on:
       ivm_frint_dev: { description: 'IVM_FRINT value for the dev arm only (empty=self-test on; off disables host FRINT)', default: '' }
       ivm_thp_dev: { description: 'IVM_THP value for the dev arm only (empty/0=off; "1" or "eager" enables guest-RAM hugepage). pin arm always runs IVM_THP=0', default: '' }
       ivm_dispatchnarrow_dev: { description: 'IVM_DISPATCHNARROW value for the dev arm only (0=stock poll, 1=narrowed). pin arm always runs IVM_DISPATCHNARROW=0', default: '' }
+      ivm_meson_extra: { description: 'extra meson options for the DEV build only (e.g. "-Db_lto=true -Db_lto_mode=thin"). pin build is always baseline', default: '' }
 permissions: { actions: read, contents: read }
 jobs:
   arm:
@@ -33,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, lfs: false }
       - name: A/B of the phone engines (bionic chroot, native aarch64)
-        env: { IVM_PAT: '${{ secrets.IVM_PAT }}', GH_TOKEN: '${{ github.token }}', PIN_ART: 'android-native-${{ inputs.pin }}', DEV_ART: 'android-native-${{ inputs.dev }}',
+        env: { IVM_PAT: '${{ secrets.IVM_PAT }}', GH_TOKEN: '${{ github.token }}', PIN_ART: 'android-native-pin', DEV_ART: 'android-native-dev',
                RUNS: '${{ inputs.runs }}', SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1',
                IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}', IVM_FRINT_DEV: '${{ inputs.ivm_frint_dev }}', IVM_THP_DEV: '${{ inputs.ivm_thp_dev }}', IVM_DISPATCHNARROW_DEV: '${{ inputs.ivm_dispatchnarrow_dev }}' }
         run: sudo -E bash ivm-repo/ivm/bench/bench-android-arm.sh
@@ -85,15 +86,27 @@ jobs:
         with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, lfs: false }
       - name: host packages
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build python3-venv pkg-config cmake gcc && pipx install meson==1.7.0
-      - name: cross-build candidate for Android arm64
+      - name: cross-build PIN engine (baseline) for Android arm64
         working-directory: ivm-repo
-        env: { INFERNO_COMMIT: '${{ inputs.dev }}', IVM_PATCHES: '${{ inputs.ivm_patches }} ${{ inputs.ivm_patches_dev }}' }
-        run: bash ivm/android/ci/build-inferno-android.sh 2>&1 | tee native.log; test "${PIPESTATUS[0]}" = 0
+        env: { INFERNO_COMMIT: '${{ inputs.pin }}', IVM_PATCHES: '${{ inputs.ivm_patches }}' }
+        run: bash ivm/android/ci/build-inferno-android.sh 2>&1 | tee native-pin.log; test "${PIPESTATUS[0]}" = 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-native-${{ inputs.dev }}
+          name: android-native-pin
           path: |
             ivm-repo/work/out
-            ivm-repo/native.log
+            ivm-repo/native-pin.log
+            ivm-repo/work/Inferno/build/meson-logs/meson-log.txt
+      - name: cross-build DEV engine (baseline + dev patches + meson extra) for Android arm64
+        working-directory: ivm-repo
+        env: { INFERNO_COMMIT: '${{ inputs.dev }}', IVM_PATCHES: '${{ inputs.ivm_patches }} ${{ inputs.ivm_patches_dev }}', IVM_MESON_EXTRA: '${{ inputs.ivm_meson_extra }}' }
+        run: bash ivm/android/ci/build-inferno-android.sh 2>&1 | tee native-dev.log; test "${PIPESTATUS[0]}" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-native-dev
+          path: |
+            ivm-repo/work/out
+            ivm-repo/native-dev.log
             ivm-repo/work/Inferno/build/meson-logs/meson-log.txt
