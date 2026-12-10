@@ -24,6 +24,7 @@ permissions: { actions: read, contents: read }
 jobs:
   arm:
     if: inputs.arm == 'on'
+    needs: android
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
