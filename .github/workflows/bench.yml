@@ -20,6 +20,7 @@ on:
       ivm_patches: { description: 'base IVM_PATCHES exp list for BOTH arms (empty=base engine)', default: '' }
       ivm_patches_dev: { description: 'extra IVM_PATCHES exp patches appended to the DEV arm only', default: '' }
       ivm_frint_dev: { description: 'IVM_FRINT value for the dev arm only (empty=self-test on; off disables host FRINT)', default: '' }
+      ivm_thp_dev: { description: 'IVM_THP value for the dev arm only (empty=off; "1" or "eager" enables guest-RAM hugepage). pin arm always runs IVM_THP=off', default: '' }
 permissions: { actions: read, contents: read }
 jobs:
   arm:
@@ -33,7 +34,7 @@ jobs:
       - name: A/B of the phone engines (bionic chroot, native aarch64)
         env: { IVM_PAT: '${{ secrets.IVM_PAT }}', GH_TOKEN: '${{ github.token }}', PIN_ART: 'android-native-${{ inputs.pin }}', DEV_ART: 'android-native-${{ inputs.dev }}',
                RUNS: '${{ inputs.runs }}', SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1',
-               IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}', IVM_FRINT_DEV: '${{ inputs.ivm_frint_dev }}' }
+               IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}', IVM_FRINT_DEV: '${{ inputs.ivm_frint_dev }}', IVM_THP_DEV: '${{ inputs.ivm_thp_dev }}' }
         run: sudo -E bash ivm-repo/ivm/bench/bench-android-arm.sh
       - uses: actions/upload-artifact@v4
         if: always()
