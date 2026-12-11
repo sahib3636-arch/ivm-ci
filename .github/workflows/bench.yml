@@ -24,6 +24,7 @@ on:
       ivm_dispatchnarrow_dev: { description: 'IVM_DISPATCHNARROW value for the dev arm only (0=stock poll, 1=narrowed). pin arm always runs IVM_DISPATCHNARROW=0', default: '' }
       ivm_meson_extra: { description: 'extra meson options for the DEV build only (e.g. "-Db_lto=true -Db_lto_mode=thin"). pin build is always baseline', default: '' }
       ivm_tb_dev: { description: 'TB (translation-block cache) size for the DEV arm only (e.g. 1024). pin arm uses the tb input', default: '' }
+      ivm_tlbreg_dev: { description: 'IVM_TLBREG value for the dev arm only (0=stock TLB LDP, 1=cached regs). pin arm always runs IVM_TLBREG=0', default: '' }
 permissions: { actions: read, contents: read }
 jobs:
   arm:
@@ -37,7 +38,7 @@ jobs:
       - name: A/B of the phone engines (bionic chroot, native aarch64)
         env: { IVM_PAT: '${{ secrets.IVM_PAT }}', GH_TOKEN: '${{ github.token }}', PIN_ART: 'android-native-pin', DEV_ART: 'android-native-dev',
                RUNS: '${{ inputs.runs }}', SMP: '${{ inputs.smp }}', RAM: '${{ inputs.ram }}', TB: '${{ inputs.tb }}', IVM_USET: '${{ inputs.ivm_uset }}', CAM_PHOTOS: '1',
-               IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}', IVM_FRINT_DEV: '${{ inputs.ivm_frint_dev }}', IVM_THP_DEV: '${{ inputs.ivm_thp_dev }}', IVM_DISPATCHNARROW_DEV: '${{ inputs.ivm_dispatchnarrow_dev }}', IVM_TB_DEV: '${{ inputs.ivm_tb_dev }}' }
+                IVM_NATIVE_INT_DEV: '${{ inputs.ivm_native_int }}', IVM_FRINT_DEV: '${{ inputs.ivm_frint_dev }}', IVM_THP_DEV: '${{ inputs.ivm_thp_dev }}', IVM_DISPATCHNARROW_DEV: '${{ inputs.ivm_dispatchnarrow_dev }}', IVM_TB_DEV: '${{ inputs.ivm_tb_dev }}', IVM_TLBREG_DEV: '${{ inputs.ivm_tlbreg_dev }}' }
         run: sudo -E bash ivm-repo/ivm/bench/bench-android-arm.sh
       - uses: actions/upload-artifact@v4
         if: always()
