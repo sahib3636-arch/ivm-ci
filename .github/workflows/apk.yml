@@ -214,7 +214,7 @@ jobs:
         working-directory: ${{ env.APP }}
         env:
           # Fallback: point Robolectric at Maven Central if the pre-fetch step above missed a jar.
-          JAVA_TOOL_OPTIONS: "-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2"
+          JAVA_TOOL_OPTIONS: "-Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2 -Dmaven.repo.local=/home/runner/.m2/repository"
         run: gradle --no-daemon -Dorg.gradle.jvmargs=-Xmx3g :app:testDebugUnitTest --tests 'dev.ivm.emu.InfernoPlanTest' --tests 'dev.ivm.emu.BootPlanTest' --tests 'dev.ivm.emu.KeymapTest' --tests 'dev.ivm.emu.ShmFbTest' --tests 'dev.ivm.emu.ShmAudioTest' --tests 'dev.ivm.emu.UsbMuxPairerTest' --tests 'dev.ivm.emu.InfernoStorageNetTest' --tests 'dev.ivm.emu.VncReconnectTest' --tests 'dev.ivm.emu.CamFeedTest' --tests 'dev.ivm.emu.PerfCoresTest' --tests 'dev.ivm.emu.LogExportTest'
       - name: import tests on ART (API 34 x86_64, R8-minified artTest build)
         uses: reactivecircus/android-emulator-runner@v2
