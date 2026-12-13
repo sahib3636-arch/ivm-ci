@@ -1,0 +1,20 @@
+name: engine-faddp-validate
+on:
+  workflow_dispatch:
+    inputs:
+      ivm_ref: { description: 'iVM full commit SHA', required: true }
+permissions: { actions: read, contents: read }
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: sahib3636-arch/ivm, token: '${{ secrets.IVM_PAT }}', ref: '${{ inputs.ivm_ref }}', path: ivm-repo, persist-credentials: false, lfs: false }
+      - name: Test opt-in native helper against same-engine softfloat
+        working-directory: ivm-repo
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: set -o pipefail; bash ivm/bench/micro/faddp-engine.sh 2>&1 | tee faddp-validation.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: faddp-validation-log, path: ivm-repo/faddp-validation.log, if-no-files-found: warn }
