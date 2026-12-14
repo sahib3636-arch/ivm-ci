@@ -12,6 +12,7 @@ on:
       patches: { description: 'IVM_PATCHES (empty = the phone list)', default: '' }
       panel_hz: { description: 'IVM_PANEL_HZ (vsync rate, empty=60)', default: '' }
       panel_adapt: { description: 'IVM_PANEL_ADAPT (0=off, empty=on)', default: '' }
+      panel_scale: { description: 'IVM_PANEL_SCALE (render scale, empty=1.0)', default: '' }
 permissions: { actions: read, contents: read }
 jobs:
   boot:
@@ -35,12 +36,13 @@ jobs:
           IVM_SHM: '${{ matrix.shm }}'
           IVM_PANEL_HZ: '${{ inputs.panel_hz }}'
           IVM_PANEL_ADAPT: '${{ inputs.panel_adapt }}'
+          IVM_PANEL_SCALE: '${{ inputs.panel_scale }}'
         run: |
           mkdir -p "$GITHUB_WORKSPACE/boot-out"
-          PHONE_PATCHES="panelhz android-perf fpslog hle-bilerp hle-nn inljc jcttbr0 fpixc fpixc_host fpzero fpden nobti jcbits14 asidlog cflagsinline jclog gxfinline zvainline adpdirty tlbrange vtlb16 a13-ipi-replay haltpoll jcshared hle-lb hle-r3 hle-sob hle-zva hle-bq tbfollow tbfollow2 tbfollow3 tbfollow4 zdiscard jitdiscard tbarray ucdyn adpf-honest ispstub ktrace metal-bridge-link monitor-watch-cleanup teardown-fastexit kexit cntfast nohardening tlbsz10 cpregcache panelwh shmfb paneladapt paneltouchidle usb-ncm-net shmaudio rcu-idle-park dart-noreplay boot-stability tlb-ldp-fast tlb-accounting-dirty jc-preserve gxf-sprr-fast msr-fast2 native-fp native-int ras ptw-tlbi-fast s24u-cores"
+          PHONE_PATCHES="panelhz panelscale android-perf fpslog hle-bilerp hle-nn inljc jcttbr0 fpixc fpixc_host fpzero fpden nobti jcbits14 asidlog cflagsinline jclog gxfinline zvainline adpdirty tlbrange vtlb16 a13-ipi-replay haltpoll jcshared hle-lb hle-r3 hle-sob hle-zva hle-bq tbfollow tbfollow2 tbfollow3 tbfollow4 zdiscard jitdiscard tbarray ucdyn adpf-honest ispstub ktrace metal-bridge-link monitor-watch-cleanup teardown-fastexit kexit cntfast nohardening tlbsz10 cpregcache panelwh shmfb paneladapt paneltouchidle usb-ncm-net shmaudio rcu-idle-park dart-noreplay boot-stability tlb-ldp-fast tlb-accounting-dirty jc-preserve gxf-sprr-fast msr-fast2 native-fp native-int ras ptw-tlbi-fast s24u-cores"
           export IVM_PATCHES_RUN="${IVM_PATCHES_IN:-$PHONE_PATCHES}"
           docker run --rm \
-            -e IVM_PAT -e IVM_SHM -e IVM_PATCHES_RUN -e IVM_PANEL_HZ -e IVM_PANEL_ADAPT \
+            -e IVM_PAT -e IVM_SHM -e IVM_PATCHES_RUN -e IVM_PANEL_HZ -e IVM_PANEL_ADAPT -e IVM_PANEL_SCALE \
             -v "$GITHUB_WORKSPACE/ivm-repo":/home/user/ivm-repo \
             -v "$GITHUB_WORKSPACE/boot-out":/tmp/boot-out \
             -v /mnt:/opt \
@@ -68,6 +70,7 @@ jobs:
             mkdir -p /opt/qd && cp -r "$QD" /opt/qd/keymaps
             if [ -n "$IVM_PANEL_HZ" ]; then export IVM_PANEL_HZ; fi
             if [ -n "$IVM_PANEL_ADAPT" ]; then export IVM_PANEL_ADAPT; fi
+            if [ -n "$IVM_PANEL_SCALE" ]; then export IVM_PANEL_SCALE; fi
             if [ "$IVM_SHM" = on ]; then
               # 828x1792 panel, same file layout the app creates: 4096-byte header + pixels
               python3 -c "import sys; open(sys.argv[1],\"wb\").write(bytes(4096 + 828*1792*4))" $O/shmfb.bin
