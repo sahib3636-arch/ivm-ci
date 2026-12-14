@@ -47,7 +47,7 @@ env:
     tbfollow3 tbfollow4 zdiscard jitdiscard tbarray ucdyn adpf-honest ispstub ktrace metal-bridge-link monitor-watch-cleanup teardown-fastexit
     kexit cntfast nohardening tlbsz10 cpregcache panelwh shmfb paneladapt paneltouchidle usb-ncm-net shmaudio display-dtprops
     rcu-idle-park dart-noreplay boot-stability tlb-ldp-fast tlb-accounting-dirty jc-preserve gxf-sprr-fast msr-fast2 native-fp native-int ras
-    ptw-tlbi-fast s24u-cores display-dtprops display-kernel-timing display-mmio-stubs
+    ptw-tlbi-fast s24u-cores display-dtprops display-kernel-timing
 jobs:
   native:
     runs-on: ubuntu-24.04
