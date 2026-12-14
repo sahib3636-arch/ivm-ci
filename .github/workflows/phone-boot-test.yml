@@ -39,7 +39,7 @@ jobs:
           IVM_PANEL_SCALE: '${{ inputs.panel_scale }}'
         run: |
           mkdir -p "$GITHUB_WORKSPACE/boot-out"
-          PHONE_PATCHES="panelhz panelscale android-perf fpslog hle-bilerp hle-nn inljc jcttbr0 fpixc fpixc_host fpzero fpden nobti jcbits14 asidlog cflagsinline jclog gxfinline zvainline adpdirty tlbrange vtlb16 a13-ipi-replay haltpoll jcshared hle-lb hle-r3 hle-sob hle-zva hle-bq tbfollow tbfollow2 tbfollow3 tbfollow4 zdiscard jitdiscard tbarray ucdyn adpf-honest ispstub ktrace metal-bridge-link monitor-watch-cleanup teardown-fastexit kexit cntfast nohardening tlbsz10 cpregcache panelwh shmfb paneladapt paneltouchidle usb-ncm-net shmaudio rcu-idle-park dart-noreplay boot-stability tlb-ldp-fast tlb-accounting-dirty jc-preserve gxf-sprr-fast msr-fast2 native-fp native-int ras ptw-tlbi-fast s24u-cores"
+          PHONE_PATCHES="panelhz display-dtprops panelscale android-perf fpslog hle-bilerp hle-nn inljc jcttbr0 fpixc fpixc_host fpzero fpden nobti jcbits14 asidlog cflagsinline jclog gxfinline zvainline adpdirty tlbrange vtlb16 a13-ipi-replay haltpoll jcshared hle-lb hle-r3 hle-sob hle-zva hle-bq tbfollow tbfollow2 tbfollow3 tbfollow4 zdiscard jitdiscard tbarray ucdyn adpf-honest ispstub ktrace metal-bridge-link monitor-watch-cleanup teardown-fastexit kexit cntfast nohardening tlbsz10 cpregcache panelwh shmfb paneladapt paneltouchidle usb-ncm-net shmaudio rcu-idle-park dart-noreplay boot-stability tlb-ldp-fast tlb-accounting-dirty jc-preserve gxf-sprr-fast msr-fast2 native-fp native-int ras ptw-tlbi-fast s24u-cores"
           export IVM_PATCHES_RUN="${IVM_PATCHES_IN:-$PHONE_PATCHES}"
           docker run --rm \
             -e IVM_PAT -e IVM_SHM -e IVM_PATCHES_RUN -e IVM_PANEL_HZ -e IVM_PANEL_ADAPT -e IVM_PANEL_SCALE \
